@@ -11,6 +11,7 @@ const path = require("path");
 const fs = require("fs");
 const { spawn } = require("child_process");
 const { autoUpdater } = require("electron-updater");
+const { findStatsApiFiles, defaultContext } = require("./rlInstall.cjs");
 
 let mainWindow = null;
 let dashboardWindow = null;
@@ -130,63 +131,6 @@ function broadcastStatsApiStatus() {
   }
 }
 
-// Tous les DefaultStatsAPI.ini existants (Steam + Epic)
-function findStatsApiFiles() {
-  const installDirs = new Set();
-
-  // ── Steam : bibliothèque principale + bibliothèques secondaires ──
-  const pf86 = process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)";
-  const steamRoots = [path.join(pf86, "Steam")];
-  try {
-    const vdf = fs.readFileSync(
-      path.join(pf86, "Steam", "steamapps", "libraryfolders.vdf"),
-      "utf-8",
-    );
-    for (const m of vdf.matchAll(/"path"\s+"([^"]+)"/g)) {
-      steamRoots.push(m[1].replace(/\\\\/g, "\\"));
-    }
-  } catch {
-    /* Steam absent ou vdf illisible */
-  }
-  for (const root of steamRoots) {
-    installDirs.add(path.join(root, "steamapps", "common", "rocketleague"));
-  }
-
-  // ── Epic Games : manifests du launcher (source fiable du chemin réel) ──
-  const manifestsDir = path.join(
-    process.env.ProgramData ?? "C:\\ProgramData",
-    "Epic", "EpicGamesLauncher", "Data", "Manifests",
-  );
-  try {
-    for (const f of fs.readdirSync(manifestsDir)) {
-      if (!f.endsWith(".item")) continue;
-      try {
-        const m = JSON.parse(fs.readFileSync(path.join(manifestsDir, f), "utf-8"));
-        if (/rocket\s*league/i.test(m.DisplayName ?? "") && m.InstallLocation) {
-          installDirs.add(m.InstallLocation);
-        }
-      } catch {
-        /* manifest corrompu : ignorer */
-      }
-    }
-  } catch {
-    /* Epic absent */
-  }
-  // Chemin Epic par défaut, au cas où les manifests seraient absents
-  const pf = process.env.ProgramFiles ?? "C:\\Program Files";
-  installDirs.add(path.join(pf, "Epic Games", "rocketleague"));
-
-  return [...installDirs]
-    .map((dir) => path.join(dir, "TAGame", "Config", "DefaultStatsAPI.ini"))
-    .filter((p) => {
-      try {
-        return fs.existsSync(p);
-      } catch {
-        return false;
-      }
-    });
-}
-
 function statsApiFileOk(ini) {
   try {
     return /^\s*PacketSendRate\s*=\s*2\s*$/m.test(fs.readFileSync(ini, "utf-8"));
@@ -240,8 +184,12 @@ function elevateStatsApiFix(files) {
 }
 
 function ensureStatsApiConfig() {
-  const files = findStatsApiFiles();
-  console.log(`[statsapi] fichiers trouvés: ${files.join(" | ") || "aucun"}`);
+  // Steam, Epic v1/v2, Heroic/Legendary, Launch.log… (voir rlInstall.cjs)
+  const found = findStatsApiFiles(defaultContext({ documents: app.getPath("documents") }));
+  const files = found.map((f) => f.ini);
+  console.log(
+    `[statsapi] fichiers trouvés: ${found.map((f) => `${f.ini} (${f.source})`).join(" | ") || "aucun"}`,
+  );
 
   if (files.length === 0) {
     statsApiStatus = { status: "not-found", count: 0 };
