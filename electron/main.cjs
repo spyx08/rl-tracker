@@ -302,6 +302,11 @@ function createWindow() {
     skipTaskbar: true,
     resizable: false,
     hasShadow: false,
+    // Fenêtre jamais activable (WS_EX_NOACTIVATE) : un clic sur l'overlay
+    // fonctionne toujours mais ne vole JAMAIS le focus à Rocket League,
+    // donc on ne perd pas le contrôle de la voiture. L'overlay n'a aucun
+    // champ texte, il n'a pas besoin du focus clavier.
+    focusable: false,
     icon: path.join(__dirname, "assets/icon.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),

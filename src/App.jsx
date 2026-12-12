@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { GameProvider } from './context/GameContext.jsx';
+import { GameProvider, useGame } from './context/GameContext.jsx';
 import Header from './components/Header.jsx';
 import AnimationOverlay from './components/AnimationOverlay.jsx';
 import SessionPanel from './components/SessionPanel.jsx';
@@ -19,6 +19,62 @@ function loadPanelConfig() {
   } catch {
     return DEFAULT_PANELS;
   }
+}
+
+// Sans UpdateState depuis ce délai, on considère qu'on n'est plus en partie
+// (filet de sécurité si MatchDestroyed n'arrive jamais, ex. jeu fermé)
+const MATCH_IDLE_MS = 5000;
+
+// ── Click-through ────────────────────────────────────────────────────────────
+// Hors partie : l'overlay capte la souris uniquement au survol d'un panneau.
+// En partie (match, freeplay, podium) : l'overlay est TOTALEMENT transparent
+// aux clics, même au-dessus d'un panneau — un clic accidentel va au jeu.
+// Le mode édition reste prioritaire (géré par le main process via setEditMode).
+function ClickThroughController({ editMode }) {
+  const { state } = useGame();
+  const [inMatch, setInMatch] = useState(false);
+  const clickThroughRef = useRef(true);
+
+  // Chaque UpdateState (plusieurs par seconde en partie) crée un nouveau
+  // tableau livePlayers → relance le minuteur d'inactivité
+  const livePlayers = state.livePlayers;
+  useEffect(() => {
+    if (livePlayers.length === 0) {
+      setInMatch(false);
+      return;
+    }
+    setInMatch(true);
+    const t = setTimeout(() => setInMatch(false), MATCH_IDLE_MS);
+    return () => clearTimeout(t);
+  }, [livePlayers]);
+
+  useEffect(() => {
+    if (editMode) {
+      // En sortant du mode édition, le main process repasse en click-through
+      clickThroughRef.current = true;
+      return;
+    }
+
+    const apply = (enabled) => {
+      if (enabled === clickThroughRef.current) return;
+      clickThroughRef.current = enabled;
+      window.electronAPI?.setClickThrough(enabled);
+    };
+
+    if (inMatch) {
+      apply(true);
+      return;
+    }
+
+    const onMove = (e) => {
+      apply(!e.target.closest('.draggable-panel, .panel-manager, .account-picker'));
+    };
+
+    document.addEventListener('mousemove', onMove);
+    return () => document.removeEventListener('mousemove', onMove);
+  }, [editMode, inMatch]);
+
+  return null;
 }
 
 export default function App() {
@@ -51,27 +107,6 @@ export default function App() {
     window.electronAPI?.setEditMode(editMode);
   }, [editMode]);
 
-  // ── Normal mode: toggle click-through based on whether mouse is over a panel
-  // (only active when NOT in edit mode)
-  const clickThroughRef = useRef(true);
-
-  useEffect(() => {
-    if (editMode) return; // main process handles it via setEditMode
-
-    const apply = (enabled) => {
-      if (enabled === clickThroughRef.current) return;
-      clickThroughRef.current = enabled;
-      window.electronAPI?.setClickThrough(enabled);
-    };
-
-    const onMove = (e) => {
-      apply(!e.target.closest('.draggable-panel, .panel-manager, .account-picker'));
-    };
-
-    document.addEventListener('mousemove', onMove);
-    return () => document.removeEventListener('mousemove', onMove);
-  }, [editMode]);
-
   // ── Panel visibility ──────────────────────────────────────────────────────
   const togglePanel = (id) => {
     setPanels((prev) => {
@@ -91,6 +126,7 @@ export default function App() {
 
   return (
     <GameProvider>
+      <ClickThroughController editMode={editMode} />
       <AnimationOverlay theme={animTheme} />
 
       {panels.hud && (
