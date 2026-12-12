@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
-  "author": "Alexis Nivelle",
+  "author": "Spyx08",
   "scripts": {
     "start:server": "node ./server/server.js",
     "start": "vite --port 3005",
